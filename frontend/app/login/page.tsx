@@ -18,7 +18,7 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
 
-    const { error } = isSignup
+    const { data, error } = isSignup
       ? await supabase.auth.signUp({
           email, password,
           options: { data: { first_name: firstName, last_name: lastName } },
@@ -26,6 +26,7 @@ export default function LoginPage() {
       : await supabase.auth.signInWithPassword({ email, password });
 
     if (error) setError(error.message);
+    else if (!data.session) setError("Check your email to confirm your account, then sign in.");
     else router.push("/dashboard");
     setLoading(false);
   }

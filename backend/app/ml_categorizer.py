@@ -1,3 +1,4 @@
+import re
 import os
 import sys
 import joblib
@@ -35,6 +36,6 @@ def categorize_transaction(merchant_raw: str, amount: float) -> tuple[str, float
 
     text = merchant_raw.lower()
     for category, keywords in _KEYWORD_MAP.items():
-        if any(kw in text for kw in keywords):
+        if any(re.search(r"\b" + re.escape(kw) + r"\b", text) for kw in keywords):
             return category, 0.6
     return "uncategorized", 0.3

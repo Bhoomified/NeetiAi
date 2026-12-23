@@ -7,6 +7,10 @@ budgeting, investment tracking, and conversational financial insights.
 This repo is a work in progress, built incrementally and in public —
 this README reflects the current state of the build, not the final vision.
 
+[Development and deployment guide](docs/DEVELOPMENT.md) · [Product and engineering review](docs/REVIEW.md)
+
+This branch supports CSV expense import, category corrections and Indian calendar summaries. It requires Supabase authentication. Start both the finance API and the private intent service for chat. Treat historical model metrics as unverified on real users.
+
 ---
 
 ## Vision
@@ -24,12 +28,12 @@ investment tracking, and a chat assistant on top of that foundation.
 **Backend**
 - FastAPI — API layer
 - SQLModel — ORM + schema definitions
-- SQLite (dev) → Postgres (planned) — database
-- Alembic — migrations
+- SQLite for development and PostgreSQL for hosted deployments — database
+- Alembic dependency installed, migration history pending
 - Uvicorn — ASGI server
 
 **Frontend**
-- Next.js 14 (App Router) + TypeScript
+- Next.js 16 (App Router) + TypeScript
 - Tailwind CSS
 
 **ML**
@@ -69,9 +73,9 @@ directly inside the app.
 | `User`                  | App users                                         |
 | `Transaction`            | Raw + categorized spending records                |
 | `Budget`                 | Per-category monthly limits                       |
-| `ChatLog`                | Conversation history with the AI assistant        |
+| `ChatLog`                | Legacy chat history, no new writes        |
 | `InvestmentWatchlist`    | Tracked investment symbols                        |
-| `ModelMetadata`          | Versioning/accuracy tracking for trained models   |
+| `ModelMetadata`          | Reserved for future model tracking   |
 
 ---
 
@@ -84,19 +88,19 @@ neetiai/
 │   │   ├── models/       # SQLModel table definitions
 │   │   ├── routers/      # API endpoints
 │   │   ├── schemas/      # Pydantic request/response models
-│   │   ├── ml_stub.py    # Placeholder categorization logic
+│   │   ├── intent_service.py # Private inference entrypoint
 │   │   ├── database.py   # DB engine + session
 │   │   └── main.py       # FastAPI entrypoint
 │   └── venv/
 ├── frontend/
 │   └── app/
-│       └── page.tsx       # Minimal transaction UI
+│       └── page.tsx       # Landing page
 └── README.md
 ```
 
 ---
 
-## How the ML loop works
+## Proposed ML workflow
 
 For every ML module (categorization, and future ones):
 
@@ -117,63 +121,10 @@ exercise.
 
 ---
 
-## Status
+## Current scope
 
-✅ Repo + backend + frontend scaffolded
-
-✅ Database schema defined (SQLite, dev mode)
-
-✅ Categorization stub live (rule-based, temporary)
-
-✅ Full loop working: add transaction → auto-categorize → display
-
-✅ CORS configured for local dev
-
-✅ Categorization model v2 live in production: tuned XGBoost + amount feature (F1 0.9459)
-
-✅ Resolved model deployment issues: pickled class resolution, dependency mismatch, sklearn version drift between Colab training and local serving
-
-✅ Weekly spend forecasting live (Random Forest, beats naive baseline 8-33% across categories)
-
-✅ Budget optimizer live (SLSQP, priority-weighted, user-set savings target per request)
-
-✅ Full pipeline tested end-to-end: transaction → categorization → forecast → optimized budget
-
-✅ Chatbot live: DistilBERT intent classifier (F1 0.9707) + spaCy/regex entity extraction + template engine + optional HuggingFace rephrase layer (Qwen2.5-7B) with number-integrity safety checks
-
-✅ Investment module live: risk profiling classifier, live mutual fund NAV tracking (mfapi.in), statistical opportunity detection
-
-
----
+The finance API owns account data, expenses, forecasting and budget calculations. Next.js renders student dashboards. A separate local DistilBERT service classifies chat intent. No chat rephrasing provider is required. The investment watchlist is educational. Synthetic peer comparisons are disabled.
 
 ## Running locally
 
-**Backend**
-```bash
-cd backend
-source venv/bin/activate
-uvicorn app.main:app --reload
-```
-API docs available at `http://localhost:8000/docs`
-
-**Frontend**
-```bash
-cd frontend
-npm run dev
-```
-App available at `http://localhost:3000`
-
----
-
-## Roadmap (high level)
-
-1. Synthetic data generator — realistic noisy bank transaction data
-2. Categorization model — trained on that noisy data, replacing the
-   rule-based stub
-3. Budgeting module — spend vs. limit tracking per category
-4. Investment watchlist — tracked symbols + notes
-5. Chat assistant — conversational layer reasoning over a user's
-   categorized spending and budgets
-
-Each module follows the same loop: notebook → endpoint → frontend wiring →
-commit.
+See the [setup instructions](docs/DEVELOPMENT.md) for configuration, startup and tests.

@@ -44,8 +44,8 @@ def optimize_budget(predicted_category_spend: dict, weekly_income: float,
     upper_bounds = predicted.copy()
 
     if lower_bounds.sum() > budget_cap:
-        return None, (f"Not feasible even at minimum spend — floor total ₹{lower_bounds.sum():.0f} "
-                       f"exceeds available budget ₹{budget_cap:.0f}. Try a lower savings target.")
+        return None, (f"Your plan is short by ₹{lower_bounds.sum() - budget_cap:.2f} even after halving planned spending. "
+                      "Check income and essential bills first, then try a smaller savings goal.")
 
     def objective(x):
         gap = predicted - x
@@ -57,7 +57,7 @@ def optimize_budget(predicted_category_spend: dict, weekly_income: float,
 
     result = minimize(objective, x0, method="SLSQP", bounds=bounds, constraints=constraints)
     if not result.success:
-        return None, f"Optimizer failed to converge: {result.message}"
+        return None, "Could not balance this plan. Check income and try a smaller savings goal."
 
     allocations = []
     for i, cat in enumerate(categories):
@@ -75,6 +75,6 @@ def optimize_budget(predicted_category_spend: dict, weekly_income: float,
         "weekly_income": round(weekly_income, 2),
         "savings_target": round(savings_amount, 2),
         "projected_savings": round(actual_savings, 2),
-        "target_met": actual_savings >= savings_amount * 0.95,
+        "target_met": round(actual_savings, 2) >= round(savings_amount, 2),
         "allocations": allocations,
     }, None

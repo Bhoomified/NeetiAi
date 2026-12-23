@@ -23,7 +23,7 @@ export default function NavigationBlocks() {
                       hover:-translate-y-1 transition-all duration-300 ease-out ${TONE[b.tone]}`}
         >
           <span className="font-display text-3xl text-forest mb-2">{b.title}</span>
-          <span className="text-lg text-ink-soft opacity-0 group-hover:opacity-100 transition-opacity duration-200 ease-out">
+          <span className="text-lg text-ink-soft opacity-100 transition-opacity duration-200 ease-out">
             {b.hover}
           </span>
         </a>

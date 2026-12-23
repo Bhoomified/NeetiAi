@@ -1,6 +1,8 @@
 "use client";
+import { api, confirmTouch } from "@/lib/api";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import Spending from "@/components/Spending";
 import Nav from "@/components/Nav";
 import PageBackground from "@/components/PageBackground";
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -26,6 +28,7 @@ type Explanation = {
 
 type ForecastCategory = { category: string; predicted_amount: number; method: string };
 type Forecast = {
+  weeks_of_history: number;
   predicted_total: number;
   total_method: string;
   categories: ForecastCategory[];
@@ -34,17 +37,6 @@ type Forecast = {
 type IncomeSource = { id: number; label: string; amount: number; frequency: string };
 
 const LOW_CONFIDENCE = 0.6;
-
-type PeerRec = {
-  available: boolean;
-  category?: string;
-  avg_cut_pct?: number;
-  peer_count?: number;
-  similarity_confidence?: number;
-  note?: string;
-};
-
-
 
 function ConfidenceBadge({ score }: { score: number | null }) {
   if (score === null) return null;
@@ -55,7 +47,7 @@ function ConfidenceBadge({ score }: { score: number | null }) {
         low ? "bg-rust/10 text-rust border border-rust/25" : "bg-forest/10 text-forest border border-forest/25"
       }`}
     >
-      {low ? "review" : "✓"} {Math.round(score * 100)}%
+      {low ? "Review" : "Suggested"}
     </span>
   );
 }
@@ -78,19 +70,66 @@ export default function Dashboard() {
   const [newFrequency, setNewFrequency] = useState<"weekly" | "monthly" | "one_time">("weekly");
   const [explainingId, setExplainingId] = useState<number | null>(null);
   const [explanation, setExplanation] = useState<Explanation | null>(null);
-  const [peerRec, setPeerRec] = useState<PeerRec | null>(null);
+  const [problem, setProblem] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [file, setFile] = useState<File | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [summary, setSummary] = useState("");
+  async function importExpenses() {
+    if (!file || importing) return;
+    setImporting(true);
+    try {
+      if (file.size > 50000) return setSummary("Choose a CSV under 50 KB.");
+      const res = await api("/import/expenses", {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({csv_text: await file.text()}),
+      });
+      const data = await res.json();
+      if (!res.ok) return setSummary(data.detail);
+      setSummary(`Added ${data.added} expenses. Skipped ${data.skipped} matching rows.`);
+      confirmTouch();
+      await loadAll();
+    } catch {
+      setSummary("Could not read the CSV. Check your file and retry.");
+    } finally {
+      setImporting(false);
+    }
+  }
+  const [limit, setLimit] = useState(10);
+  const sentinel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!sentinel.current || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(([item]) => {
+      if (item.isIntersecting) setLimit(n => n + 10);
+    }, {rootMargin:"120px"});
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [transactions.length, limit, loaded]);
+
+  async function correct(id: number, category: string) {
+    setProblem("");
+    const res = await api(`/transactions/${id}`, {
+      method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({category}),
+    });
+    if (!res.ok) return setProblem((await res.json()).detail);
+    confirmTouch();
+    setExplainingId(null);
+    await loadAll();
+  }
   async function loadAll() {
     try {
       const [txRes, fcRes] = await Promise.all([
-        fetch(`http://localhost:8000/transactions/${USER_ID}`),
-        fetch(`http://localhost:8000/forecast/${USER_ID}`),
+        api(`/transactions/${USER_ID}`),
+        api(`/forecast/${USER_ID}`),
       ]);
 
       if (!txRes.ok) {
         console.error("Transactions fetch failed:", txRes.status, await txRes.text());
-        setTransactions([]);
+        setProblem("Could not load transactions. Refresh to retry.");
+        setLoaded(false);
       } else {
         const txData = await txRes.json();
+        setLoaded(true);
         setTransactions(Array.isArray(txData) ? txData : []);
       }
 
@@ -102,40 +141,39 @@ export default function Dashboard() {
       }
     } catch (err) {
       console.error("Could not reach backend — is uvicorn running on :8000?", err);
-      setTransactions([]);
+      setProblem("Could not load transactions. Refresh to retry.");
+        setLoaded(false);
       setForecast(null);
     }
   }
-  async function loadRecommendation() {
-  try {
-    const res = await fetch(`http://localhost:8000/recommendations/${USER_ID}`);
-    if (res.ok) setPeerRec(await res.json());
-  } catch {
-    setPeerRec(null);
-  }
-}
-
   async function loadIncome() {
-    const res = await fetch(`http://localhost:8000/income-sources/${USER_ID}`);
+    const res = await api(`/income-sources/${USER_ID}`);
     const data = await res.json();
+    if (!res.ok) return setProblem(data.detail);
     setIncomeSources(data.sources);
     setTotalWeeklyIncome(data.weekly_income);
   }
 
   async function addIncomeSource() {
     if (!newLabel || !newAmount) return;
-    await fetch("http://localhost:8000/income-sources", {
+    setProblem("");
+    const res = await api("/income-sources", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: USER_ID, label: newLabel, amount: parseFloat(newAmount), frequency: newFrequency }),
     });
+    if (!res.ok) { setLoading(false); return setProblem((await res.json()).detail); }
+    confirmTouch();
     setNewLabel("");
     setNewAmount("");
     await loadIncome();
   }
 
   async function removeIncomeSource(id: number) {
-    await fetch(`http://localhost:8000/income-sources/${id}`, { method: "DELETE" });
+    setProblem("");
+    const res = await api(`/income-sources/${id}`, { method: "DELETE" });
+    if (!res.ok) { setLoading(false); return setProblem((await res.json()).detail); }
+    confirmTouch();
     await loadIncome();
   }
 
@@ -143,17 +181,20 @@ export default function Dashboard() {
     if (!USER_ID) return; // wait until the real backend user ID exists
     loadAll();
     loadIncome();
-    loadRecommendation();
+
   }, [USER_ID]);
 
   async function addTransaction() {
     if (!merchant || !amount) return;
     setLoading(true);
-    await fetch("http://localhost:8000/transactions", {
+    setProblem("");
+    const res = await api("/transactions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: USER_ID, merchant_raw: merchant, amount: parseFloat(amount) }),
     });
+    if (!res.ok) { setLoading(false); return setProblem((await res.json()).detail); }
+    confirmTouch();
     setMerchant("");
     setAmount("");
     await loadAll();
@@ -169,8 +210,9 @@ export default function Dashboard() {
     setExplainingId(txId);
     setExplanation(null);
     try {
-      const res = await fetch(`http://localhost:8000/transactions/${txId}/explain`);
+      const res = await api(`/transactions/${txId}/explain`);
       if (res.ok) setExplanation(await res.json());
+      else { setExplainingId(null); setProblem("Details unavailable."); }
     } catch {
       setExplanation(null);
     }
@@ -193,6 +235,23 @@ export default function Dashboard() {
           </div>
           </div>
 
+          {problem && <p role="alert" className="rounded-2xl bg-white p-4 text-rust">{problem}</p>}
+          {loaded ? <Spending entries={transactions} /> : !problem && <p role="status">Loading spending…</p>}
+          <details className="glass rounded-2xl p-5">
+            <summary className="cursor-pointer font-semibold">Import past spending from CSV</summary>
+            <div className="space-y-3 mt-4 text-sm">
+              <p>Upload only expenses, up to 100 rows. Remove account numbers and personal details. Use dates in India and amounts in rupees.</p>
+              <pre className="p-3 rounded-xl bg-white/70">date,merchant_raw,amount<br/>2025-04-14,Uber,240.00</pre>
+              <p>Identical imported date, merchant and amount combinations count once. Enter repeated purchases individually.</p>
+              <input aria-label="Expenses CSV" type="file" accept=".csv" className="max-w-full" onChange={e => {
+                setFile(e.target.files?.[0] ?? null); setSummary("");
+              }} />
+              <button className="bg-forest text-white rounded-full px-5 py-3 disabled:opacity-50" disabled={!file || importing} onClick={importExpenses}>
+                {importing ? "Importing…" : "Import expenses"}
+              </button>
+              <p role="status">{summary}</p>
+            </div>
+          </details>
           {/* Income sources (moved from budget page) */}
           <div className="glass rounded-3xl p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between">
@@ -202,6 +261,7 @@ export default function Dashboard() {
                 )}
             </div>
 
+            <p className="text-sm">One-time income counts only until Sunday night in India.</p>
             {incomeSources.length > 0 && (
               <div className="space-y-2">
                 {incomeSources.map((s) => (
@@ -255,7 +315,7 @@ export default function Dashboard() {
           </div>
 
           {/* Add transaction */}
-          <div className="glass rounded-3xl p-6 sm:p-8">
+          <div id="record" className="glass rounded-3xl p-6 sm:p-8">
             <div className="flex flex-col sm:flex-row gap-3">
               <input
                 className="flex-1 bg-elevated/80 border border-hairline rounded-2xl px-4 py-3.5 text-sm
@@ -288,12 +348,12 @@ export default function Dashboard() {
             {/* Transaction list */}
             <div className="lg:col-span-3 space-y-3">
               <h2 className="font-display text-2xl text-forest mb-4">Recent transactions</h2>
-              {transactions.length === 0 && (
+              {loaded && transactions.length === 0 && (
                 <div className="glass rounded-2xl p-8 text-center text-ink-soft text-sm">
                   No transactions yet — add one above.
                 </div>
               )}
-              {transactions.map((tx) => (
+              {transactions.slice(0, limit).map((tx) => (
           <div key={tx.id} className="space-y-2">
             <button
               onClick={() => explainTransaction(tx.id)}
@@ -305,8 +365,8 @@ export default function Dashboard() {
                 <p className="text-sm font-medium truncate">{tx.merchant_raw}</p>
                 <p className="text-xs text-ink-soft capitalize mt-0.5">
                   {tx.category ?? "uncategorized"}
-                  <span className="text-gold ml-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                    why?
+                  <span className="text-forest underline ml-2 transition-opacity duration-200">
+                    details
                   </span>
                 </p>
               </div>
@@ -314,53 +374,29 @@ export default function Dashboard() {
               <span className="tabular text-sm ink-strong whitespace-nowrap">₹{tx.amount}</span>
             </button>
 
+            <label className="flex items-center gap-2 justify-end text-sm">
+              Category
+              <select className="rounded-xl border p-2 capitalize" aria-label={"Category for " + tx.merchant_raw}
+                value={tx.category || "uncategorized"} onChange={e => correct(tx.id, e.target.value)}>
+                {["food","transport","shopping","entertainment","rent","recharge","education","misc","uncategorized"].map(cat =>
+                  <option key={cat} value={cat}>{cat}</option>)}
+              </select>
+            </label>
             {explainingId === tx.id && (
               <div className="glass-solid rounded-2xl p-4 text-sm space-y-3">
                 {!explanation ? (
                   <p className="text-ink-soft text-xs">Working out why…</p>
                 ) : (
                   <>
-                    <p className="text-xs text-ink-soft">
-                      Sorted as <span className="ink-strong capitalize">{explanation.category}</span> because of:
-                    </p>
-                    <div className="space-y-2">
-                      {explanation.contributors.map((c, i) => {
-                        const maxAbs = Math.max(...explanation.contributors.map((x) => Math.abs(x.contribution)), 0.0001);
-                        const width = (Math.abs(c.contribution) / maxAbs) * 100;
-                        const positive = c.contribution >= 0;
-                        return (
-                          <div key={i}>
-                            <div className="flex items-center justify-between text-xs mb-1">
-                              <span className="tabular">
-                                {c.is_amount ? `the amount (₹${tx.amount})` : `"${c.feature.trim()}"`}
-                              </span>
-                              <span className={positive ? "text-forest" : "text-rust"}>
-                                {positive ? "supports" : "argues against"}
-                              </span>
-                            </div>
-                            <div className="h-1.5 bg-hairline/50 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-500 ease-out ${
-                                  positive ? "bg-forest" : "bg-rust"
-                                }`}
-                                style={{ width: `${width}%` }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {explanation.method !== "shap" && (
-                      <p className="text-[10px] text-ink-soft/70 italic">
-                        Approximate explanation — exact attribution unavailable for this one.
-                      </p>
-                    )}
+                    <p>{explanation.method === "manual" ? "You selected this category." :
+                      "Suggested from the merchant description and amount. Change the category above if it looks wrong."}</p>
                   </>
                 )}
               </div>
             )}
             </div>
           ))}
+            {transactions.length > limit && <button ref={sentinel} className="glass rounded-full px-5 py-3" onClick={() => setLimit(limit + 10)}>Show more transactions</button>}
             </div>
 
             {/* Forecast panel */}
@@ -369,25 +405,12 @@ export default function Dashboard() {
               <div className="glass-forest rounded-3xl p-6 text-base">
                 <p className="text-xs uppercase tracking-wide text-gold mb-2">Predicted total</p>
                 <p className="font-display text-4xl mb-1">
-                  ₹{forecast?.predicted_total?.toLocaleString() ?? "—"}
+                  {forecast?.weeks_of_history ? "₹" + forecast.predicted_total.toLocaleString("en-IN") : "—"}
                 </p>
                 <p className="text-xs text-base/60">
-                  {forecast?.total_method === "random_forest" ? "Model-based prediction" : "Based on recent average"}
+                  {!forecast?.weeks_of_history ? "Import past expenses or finish your first week to see an estimate." : forecast.total_method === "random_forest" ? "Model-based prediction" : "Based on recent average"}
                 </p>
               </div>
-              {peerRec?.available && (
-                  <div className="glass rounded-3xl p-6 border border-gold/30">
-                    <p className="text-xs uppercase tracking-wide text-gold mb-2">Students like you</p>
-                    <p className="text-sm leading-relaxed">
-                      Peers with similar spending saved an average of{" "}
-                      <span className="ink-strong">{peerRec.avg_cut_pct}%</span> by cutting{" "}
-                      <span className="capitalize ink-strong">{peerRec.category}</span>
-                      {peerRec.peer_count && <> (based on {peerRec.peer_count} similar profiles)</>}.
-                    </p>
-                    <p className="text-[10px] text-ink-soft/60 italic mt-2">{peerRec.note}</p>
-                  </div>
-                )}
-
               {forecast && forecast.categories.length > 0 && (
                 <div className="glass rounded-3xl p-5 space-y-3">
                   {forecast.categories

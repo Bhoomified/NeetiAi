@@ -1,3 +1,5 @@
+from typing import Literal
+from pydantic import Field, PositiveFloat
 from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime
@@ -18,8 +20,8 @@ class UserRead(BaseModel):
 
 class TransactionCreate(BaseModel):
     user_id: int
-    merchant_raw: str
-    amount: float
+    merchant_raw: str = Field(max_length=160, pattern=r"\S")
+    amount: float = Field(gt=0, le=100000000, multiple_of=0.01)
 
 
 class TransactionRead(BaseModel):
@@ -53,9 +55,9 @@ class ForecastRead(BaseModel):
 
 class BudgetOptimizeRequest(BaseModel):
     user_id: int
-    savings_target_pct: float          # user-set, e.g. 0.15 for 15% — REQUIRED, no default baked in
-    weekly_income: Optional[float] = None   # if omitted, derived from user.monthly_income / 4.33
-    category_weights: Optional[dict[str, float]] = None   # optional override of default priorities
+    savings_target_pct: float = Field(ge=0, lt=1)          # user-set, e.g. 0.15 for 15% — REQUIRED, no default baked in
+    weekly_income: Optional[float] = Field(default=None, gt=0, le=100000000)   # if omitted, derived from user.monthly_income / 4.33
+    category_weights: Optional[dict[str, PositiveFloat]] = None   # optional override of default priorities
 
 
 class BudgetAllocation(BaseModel):
@@ -73,16 +75,16 @@ class BudgetOptimizeResponse(BaseModel):
     allocations: list[BudgetAllocation]
 
 class RiskQuizRequest(BaseModel):
-    age_score: int        # 1-5
-    income_stability: int  # 1-5
-    investment_horizon: int  # 1-5
-    loss_reaction: int      # 1-5
-    existing_savings_months: int  # 1-5
+    age_score: int = Field(ge=1, le=5)        # 1-5
+    income_stability: int = Field(ge=1, le=5)  # 1-5
+    investment_horizon: int = Field(ge=1, le=5)  # 1-5
+    loss_reaction: int = Field(ge=1, le=5)      # 1-5
+    existing_savings_months: int = Field(ge=1, le=5)  # 1-5
 
 
 class WatchlistCreate(BaseModel):
     user_id: int
-    symbol: str          # mfapi.in scheme code, e.g. "119551"
+    symbol: str = Field(pattern=r"^[0-9]{1,12}$")          # mfapi.in scheme code, e.g. "119551"
     note: Optional[str] = None
 
 
@@ -94,9 +96,9 @@ class WatchlistRead(BaseModel):
 
 class IncomeSourceCreate(BaseModel):
     user_id: int
-    label: str
-    amount: float
-    frequency: str  # "monthly" | "weekly" | "one_time"
+    label: str = Field(max_length=80, pattern=r"\S")
+    amount: float = Field(gt=0, le=100000000, multiple_of=0.01)
+    frequency: Literal["weekly", "monthly", "one_time"]  # "monthly" | "weekly" | "one_time"
 
 
 class IncomeSourceRead(BaseModel):

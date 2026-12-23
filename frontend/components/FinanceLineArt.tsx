@@ -6,6 +6,7 @@ export default function FinanceLineArt() {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 768px)").matches) return;
     const handleScroll = () => {
       if (!containerRef.current) return;
       const scrolled = window.scrollY;
@@ -19,7 +20,7 @@ export default function FinanceLineArt() {
   }, []);
 
   return (
-    <div ref={containerRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+    <div ref={containerRef} className="hidden lg:block pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       {/* Piggy bank, upper right */}
       <svg data-depth="0.08" className="absolute right-[4%] top-28 w-52 h-52 opacity-[0.3] animate-drift-slow" viewBox="0 0 200 200" fill="none">
         <ellipse cx="100" cy="110" rx="70" ry="50" stroke="#183630" strokeWidth="1.8" />

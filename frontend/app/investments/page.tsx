@@ -1,4 +1,5 @@
 "use client";
+import { api } from "@/lib/api";
 
 import { useState, useEffect } from "react";
 import Nav from "@/components/Nav";
@@ -70,9 +71,11 @@ export default function InvestmentsPage() {
   const { backendUser } = useAuth();
   const USER_ID = backendUser?.id;
 
+  const [problem, setProblem] = useState("");
   async function loadOpportunities() {
-    const res = await fetch(`http://localhost:8000/investments/opportunities/${USER_ID}`);
+    const res = await api(`/investments/opportunities/${USER_ID}`);
     const data = await res.json();
+    setProblem(res.ok ? "" : data.detail);
     setOpportunities(data.opportunities || []);
   }
 
@@ -89,8 +92,9 @@ export default function InvestmentsPage() {
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const res = await fetch(`http://localhost:8000/investments/search?q=${encodeURIComponent(searchQuery)}`);
-        setSearchResults(await res.json());
+        const res = await api(`/investments/search?q=${encodeURIComponent(searchQuery)}`);
+        setSearchResults(res.ok ? await res.json() : []);
+        setProblem(res.ok ? "" : "Search unavailable. Try again later.");
       } catch {
         setSearchResults([]);
       }
@@ -108,23 +112,25 @@ export default function InvestmentsPage() {
       loss_reaction: quiz.lossReaction,
       existing_savings_months: mapSavingsToScore(quiz.savingsMonths),
     };
-    const res = await fetch("http://localhost:8000/investments/risk-profile", {
+    const res = await api("/investments/risk-profile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
+    setProblem(res.ok ? "" : data.detail);
     setRiskProfile(data.risk_profile);
     setLoading(false);
   }
 
   async function addFund(schemeCode: number) {
     if (!USER_ID) return;
-    await fetch("http://localhost:8000/investments/watchlist", {
+    const res = await api("/investments/watchlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user_id: USER_ID, symbol: String(schemeCode) }),
     });
+    if (!res.ok) return setProblem((await res.json()).detail);
     setSearchQuery("");
     setSearchResults([]);
     await loadOpportunities();
@@ -135,6 +141,7 @@ export default function InvestmentsPage() {
       <main className="relative min-h-screen bg-paper pb-24 overflow-x-hidden">
         <PageBackground />
         <Nav />
+        {problem && <p role="alert" className="text-center p-4">{problem}</p>}
 
         <div className="max-w-4xl mx-auto px-6 sm:px-8 pt-12 space-y-10">
           <div>
@@ -226,6 +233,7 @@ export default function InvestmentsPage() {
               <div className="glass-forest rounded-2xl p-5 text-base text-center">
                 <p className="text-xs uppercase tracking-wide text-gold mb-1">Your risk profile</p>
                 <p className="font-display text-2xl capitalize">{riskProfile}</p>
+                <p className="text-sm mt-2">An educational estimate based on your time horizon, savings, income stability, age and comfort with losses. It cannot determine which fund is right for you.</p>
               </div>
             )}
           </div>
@@ -277,14 +285,14 @@ export default function InvestmentsPage() {
                       <p className="text-sm font-medium">{o.fund_name}</p>
                       {o.signal?.is_opportunity && (
                         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-forest/10 text-forest border border-forest/25">
-                          signal
+                          Below recent average
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-4 text-sm text-ink-soft">
+                    <div className="flex items-center flex-wrap gap-4 text-sm text-ink-soft">
                       <span className="tabular ink-strong">NAV: ₹{o.signal?.latest_nav}</span>
                       <span>Avg: ₹{o.signal?.recent_mean}</span>
-                      <span>z: {o.signal?.z_score}</span>
+                      <span>Past prices only · payouts can lower NAV</span>
                     </div>
                     <p className="text-xs text-ink-soft/70 mt-2 italic">{o.signal?.note}</p>
                   </>

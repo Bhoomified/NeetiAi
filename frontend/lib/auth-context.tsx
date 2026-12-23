@@ -2,9 +2,10 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { api } from "./api";
 import type { Session } from "@supabase/supabase-js";
 
-type BackendUser = { id: number; name: string; email: string; monthly_income: number };
+type BackendUser = { id: number; name: string; email: string };
 
 type AuthContextType = {
   session: Session | null;
@@ -22,35 +23,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [backendUser, setBackendUser] = useState<BackendUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  async function syncBackendUser(currentSession: Session) {
-    const meta = currentSession.user.user_metadata;
-    const res = await fetch("http://localhost:8000/users/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        supabase_uid: currentSession.user.id,
-        email: currentSession.user.email,
-        first_name: meta.first_name || meta.full_name?.split(" ")[0] || "there",
-        last_name: meta.last_name || "",
-      }),
-    });
-    if (res.ok) setBackendUser(await res.json());
-  }
-
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session) syncBackendUser(session);
-      setLoading(false);
+    let active = true;
+    let lastToken: string | null | undefined;
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+      const token = next?.access_token ?? null;
+      if (lastToken === token) return;
+      lastToken = token;
+      setSession(next);
+      setBackendUser(null);
+      setLoading(Boolean(token));
+      if (!token) return;
+      void api("/users/sync", { method: "POST" }, token).then(async response => {
+        const user = response.ok ? await response.json() : null;
+        if (active && lastToken === token) {
+          setBackendUser(user);
+          setLoading(false);
+        }
+      });
     });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) syncBackendUser(session);
-      else setBackendUser(null);
-    });
-
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   async function signOut() {
@@ -59,7 +54,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, backendUser, loading, signOut }}>
+    <AuthContext.Provider key={session?.user.id} value={{ session, backendUser, loading, signOut }}>
       {children}
     </AuthContext.Provider>
   );

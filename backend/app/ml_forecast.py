@@ -11,7 +11,7 @@ import json
 import joblib
 import pandas as pd
 import numpy as np
-from datetime import datetime
+from app.periods import start_utc
 
 ARTIFACT_DIR = os.path.join(os.path.dirname(__file__), "ml", "artifacts")
 
@@ -44,18 +44,21 @@ FEATURE_COLS = _metadata.get("feature_cols", [
 
 def _transactions_to_weekly_df(transactions: list, category: str = None) -> pd.DataFrame:
     """transactions: list of Transaction ORM rows (or dicts with date/amount/category)."""
-    rows = [
-        {"date": t.date, "amount": t.amount, "category": t.category}
-        for t in transactions
-        if category is None or t.category == category
-    ]
-    if not rows:
+    # Keep every category on the same completed Monday-Sunday calendar.
+    end = pd.Timestamp(start_utc("week"))
+    dates = [pd.Timestamp(t.date) for t in transactions if t.date < end]
+    if not dates:
         return pd.DataFrame(columns=["ds", "y"])
-
-    df = pd.DataFrame(rows)
-    df["date"] = pd.to_datetime(df["date"])
-    weekly = df.set_index("date")["amount"].resample("W-MON").sum().reset_index()
-    weekly.columns = ["ds", "y"]
+    count = min(52, (end - min(dates)).ceil("7D").days // 7)
+    weeks = pd.date_range(end=end - pd.Timedelta(days=7), periods=count, freq="7D")
+    values = [0.0] * count
+    for tx in transactions:
+        if category is not None and tx.category != category:
+            continue
+        index = (tx.date - weeks[0]).days // 7
+        if 0 <= index < count:
+            values[index] += tx.amount
+    weekly = pd.DataFrame({"ds": weeks, "y": values})
     return weekly
 
 
@@ -85,6 +88,8 @@ def forecast_user(transactions: list) -> dict:
     Main entrypoint. transactions: all of a user's Transaction rows.
     Returns predicted total for next week + per-category breakdown.
     """
+    cutoff = start_utc("week")
+    transactions = [t for t in transactions if t.date < cutoff]
     weekly_total_df = _transactions_to_weekly_df(transactions)
     weeks_of_history = len(weekly_total_df)
 
@@ -103,12 +108,12 @@ def forecast_user(transactions: list) -> dict:
     # else fall back to that category's historical share of total spend (from the notebook's approach)
     all_categories = {t.category for t in transactions if t.category}
     category_totals = {}
-    for cat in all_categories:
+    for cat in sorted(all_categories):
         category_totals[cat] = sum(t.amount for t in transactions if t.category == cat)
     grand_total = sum(category_totals.values()) or 1.0
 
     categories_out = []
-    for cat in all_categories:
+    for cat in sorted(all_categories):
         cat_weekly_df = _transactions_to_weekly_df(transactions, category=cat)
         cat_feat_row = _build_feature_row(cat_weekly_df)
         model_c = _category_models.get(cat)
@@ -124,6 +129,15 @@ def forecast_user(transactions: list) -> dict:
 
         categories_out.append({"category": cat, "predicted_amount": round(predicted_cat, 2), "method": method})
 
+    # Reconcile the independent estimates in integer paise.
+    subtotal = sum(c["predicted_amount"] for c in categories_out)
+    total = round(predicted_total * 100)
+    remaining = total
+    for i, c in enumerate(categories_out):
+        share = c["predicted_amount"] / subtotal if subtotal else category_totals[c["category"]] / grand_total
+        part = remaining if i == len(categories_out) - 1 else min(remaining, round(total * share))
+        c["predicted_amount"] = part / 100
+        remaining -= part
     return {
         "weeks_of_history": weeks_of_history,
         "predicted_total": round(predicted_total, 2),

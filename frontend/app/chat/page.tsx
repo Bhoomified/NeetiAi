@@ -1,4 +1,5 @@
 "use client";
+import { api } from "@/lib/api";
 
 import { useState, useRef, useEffect } from "react";
 import Nav from "@/components/Nav";
@@ -39,13 +40,13 @@ export default function ChatPage() {
     setLoading(true);
 
     try {
-      const res = await fetch("http://localhost:8000/chat", {
+      const res = await api("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_id: USER_ID, message: userMessage }),
       });
       const data = await res.json();
-      setMessages((prev) => [...prev, { role: "assistant", text: data.response, intent: data.intent }]);
+      setMessages((prev) => [...prev, { role: "assistant", text: data.response ?? data.detail, intent: data.intent }]);
     } catch (err) {
       setMessages((prev) => [...prev, { role: "assistant", text: "couldn't reach the backend — try again?" }]);
     }

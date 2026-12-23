@@ -1,4 +1,5 @@
 "use client";
+import { api } from "@/lib/api";
 import { useEffect, useState } from "react";
 import Nav from "@/components/Nav";
 import PageBackground from "@/components/PageBackground";
@@ -38,7 +39,7 @@ export default function BudgetPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("http://localhost:8000/budget/optimize", {
+      const res = await api("/budget/optimize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ user_id: USER_ID, savings_target_pct: savingsPct / 100 }),
@@ -51,7 +52,7 @@ export default function BudgetPage() {
         setResult(await res.json());
       }
     } catch (err) {
-      setError("Could not reach backend — is uvicorn running?");
+      setError("Could not load a plan. Try again.");
     }
     setLoading(false);
   }

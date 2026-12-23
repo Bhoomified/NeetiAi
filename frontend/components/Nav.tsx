@@ -1,17 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 
 export default function Nav() {
-  const [scrolled, setScrolled] = useState(false);
+  const pathname = usePathname();
   const { session, backendUser, signOut } = useAuth();
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 120);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   return (
     <nav className="sticky top-0 z-50 glass">
@@ -47,14 +41,14 @@ export default function Nav() {
         )}
       </div>
 
-      <div
-        className={`overflow-hidden transition-all duration-300 ease-out border-t border-hairline ${
-          scrolled ? "max-h-12 opacity-100" : "max-h-0 opacity-0"
-        }`}
-      >
-        <p className="text-center text-xs sm:text-sm tracking-[0.15em] uppercase text-ink-soft py-2">
-          NeetiAi <span className="text-gold">·</span> The intelligence behind your finances.
-        </p>
+      <div className="flex sm:hidden items-center justify-evenly text-xs font-medium border-t border-hairline">
+        {["Dashboard","Budget","Chat","Investments"].map(label => {
+          const href = "/" + label.toLowerCase();
+          return <a key={href} href={href} aria-current={href === pathname ? "page" : undefined}
+            className="py-3.5 px-1 border-b-2 border-transparent aria-[current=page]:border-forest aria-[current=page]:font-bold">
+            {label}
+          </a>;
+        })}
       </div>
     </nav>
   );
