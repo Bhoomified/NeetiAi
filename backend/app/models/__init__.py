@@ -1,6 +1,6 @@
 from sqlmodel import SQLModel, Field  # pyright: ignore[reportMissingImports]
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, date
 import uuid
 
 
@@ -61,3 +61,12 @@ class IncomeSource(SQLModel, table=True):
     amount: float
     frequency: str                # "monthly" or "weekly"
     created_at: datetime = Field(default_factory=datetime.utcnow)
+
+class RecurringExpense(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    label: str
+    amount_paise: int
+    frequency: str
+    next_due: date
+    anchor_day: int

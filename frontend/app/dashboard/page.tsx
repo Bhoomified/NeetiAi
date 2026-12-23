@@ -2,6 +2,8 @@
 import { api, confirmTouch } from "@/lib/api";
 
 import { useState, useEffect, useRef } from "react";
+import Planner from "@/components/Planner";
+import StatementImport from "@/components/StatementImport";
 import Spending from "@/components/Spending";
 import Nav from "@/components/Nav";
 import PageBackground from "@/components/PageBackground";
@@ -72,29 +74,6 @@ export default function Dashboard() {
   const [explanation, setExplanation] = useState<Explanation | null>(null);
   const [problem, setProblem] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [summary, setSummary] = useState("");
-  async function importExpenses() {
-    if (!file || importing) return;
-    setImporting(true);
-    try {
-      if (file.size > 50000) return setSummary("Choose a CSV under 50 KB.");
-      const res = await api("/import/expenses", {
-        method: "POST", headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({csv_text: await file.text()}),
-      });
-      const data = await res.json();
-      if (!res.ok) return setSummary(data.detail);
-      setSummary(`Added ${data.added} expenses. Skipped ${data.skipped} matching rows.`);
-      confirmTouch();
-      await loadAll();
-    } catch {
-      setSummary("Could not read the CSV. Check your file and retry.");
-    } finally {
-      setImporting(false);
-    }
-  }
   const [limit, setLimit] = useState(10);
   const sentinel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -237,21 +216,10 @@ export default function Dashboard() {
 
           {problem && <p role="alert" className="rounded-2xl bg-white p-4 text-rust">{problem}</p>}
           {loaded ? <Spending entries={transactions} /> : !problem && <p role="status">Loading spending…</p>}
-          <details className="glass rounded-2xl p-5">
-            <summary className="cursor-pointer font-semibold">Import past spending from CSV</summary>
-            <div className="space-y-3 mt-4 text-sm">
-              <p>Upload only expenses, up to 100 rows. Remove account numbers and personal details. Use dates in India and amounts in rupees.</p>
-              <pre className="p-3 rounded-xl bg-white/70">date,merchant_raw,amount<br/>2025-04-14,Uber,240.00</pre>
-              <p>Identical imported date, merchant and amount combinations count once. Enter repeated purchases individually.</p>
-              <input aria-label="Expenses CSV" type="file" accept=".csv" className="max-w-full" onChange={e => {
-                setFile(e.target.files?.[0] ?? null); setSummary("");
-              }} />
-              <button className="bg-forest text-white rounded-full px-5 py-3 disabled:opacity-50" disabled={!file || importing} onClick={importExpenses}>
-                {importing ? "Importing…" : "Import expenses"}
-              </button>
-              <p role="status">{summary}</p>
-            </div>
-          </details>
+          {USER_ID && <>
+            <Planner refresh={loadAll} />
+            <StatementImport refresh={loadAll} />
+          </>}
           {/* Income sources (moved from budget page) */}
           <div className="glass rounded-3xl p-6 sm:p-8 space-y-5">
             <div className="flex items-center justify-between">

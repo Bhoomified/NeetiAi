@@ -46,3 +46,27 @@ Before any production use
 2. Keep tables private from the Supabase Data API. Inspect schema exposure, grants and RLS for anonymous and authenticated roles independently of API checks. Verify existing accounts have the correct supabase_uid. Never auto-link by email.
 3. Back up and restore into staging first. The API only auto-creates SQLite tables. For an empty development Postgres database provision the schema explicitly from backend with the intended DATABASE_URL and `venv/bin/python -c 'import app.models; from app.database import create_db_and_tables; create_db_and_tables()'`. This does not migrate existing tables. Review a versioned migration, constraints and indexes before production. Use TLS with trusted certificates and a restricted runtime role.
 4. Monitor /ready, auth failures, latency and backups. Set a restore drill and retention/deletion policy. Do not log tokens, raw bank descriptions, account identifiers, prompts or CSV files.
+
+## Planner and bank imports
+
+Before deploying this branch against an existing PostgreSQL database, back it up and apply [001_recurring.sql](../backend/migrations/001_recurring.sql) once in staging. The script expects the existing user table. It creates recurringexpense with row-level security enabled and no browser policies. The trusted API needs table and sequence access and an appropriate RLS policy if it runs as a non-owner. Test the exact API role in staging, including writing and advancing a bill. Avoid granting browser roles direct access. The /ready check now requires the new table. SQLite creates it on API restart.
+
+For an example, enter ₹2,000 on hand, a ₹100 buffer and one ₹500 monthly bill due today. With income seven days away, the estimated daily limit is ₹200. The estimate divides remaining paise by the days before payday and rounds down. It reserves all unpaid occurrences through payday inclusive, including overdue bills. It assumes no future income, excludes unentered commitments and never reads or saves a bank balance automatically. Update the balance after payments and recalculate. The budget optimizer remains a separate forecast.
+
+Weekly bills repeat every seven days. A monthly 31st bill falls on February’s last day and returns to the 31st in March. Log paid adds an uncategorized transaction today and advances one occurrence. Already logged only advances. Stop removes future reservations and preserves past expenses. These actions never initiate payments. Replace a schedule by stopping it and adding the first unpaid occurrence again.
+
+The dashboard previews UTF-8 CSV in the browser. Remove statement cover lines, summaries and footers first. Use Indian day-first or ISO dates. Supported examples include
+
+```csv
+Date,Narration,Withdrawal Amt.,Deposit Amt.
+29/02/24,Cafe,105.50,
+01/03/24,Allowance,,2500
+```
+
+```csv
+Txn Date,Description,Amount,Dr/Cr
+01-03-2024,Metro,80,DR
+02-03-2024,Refund,40,CR
+```
+
+Review descriptions, remove personal data and deselect transfers, already-paid bills or duplicate purchases. Credits are excluded. The browser sends only normalized selected rows after confirmation. File limit is 1 MB with up to 100 expenses per submission. An exact repeat of an imported date, merchant and amount is skipped for the same account. Different descriptions or manually logged transactions with a different timestamp can duplicate. Concurrent uploads are not serialized. PDFs, workbooks, ambiguous amount-only bank exports and account syncing are unsupported. From frontend with Node 24 run `node --test tests/statement.mjs`.

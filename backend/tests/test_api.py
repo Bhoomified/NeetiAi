@@ -111,3 +111,53 @@ class FinanceTests(unittest.TestCase):
             result = self.client.post("/chat", json=dict(user_id=2, message="xyzzy")).json()
             self.assertEqual(result["intent"], "unclear")
             self.assertNotIn("₹", result["response"])
+
+    def test_month_end(self):
+        from datetime import date
+        from app.planning import advance
+        from app.models import RecurringExpense
+        bill = RecurringExpense(frequency="monthly", anchor_day=31)
+        feb = advance(bill, date(2028, 1, 31))
+        self.assertEqual(feb, date(2028, 2, 29))
+        self.assertEqual(advance(bill, feb), date(2028, 3, 31))
+
+    def bill(self):
+        from datetime import datetime
+        from app.periods import IST
+        today = datetime.now(IST).date()
+        payload = dict(label="Bus pass", frequency="weekly", amount_paise=10001, next_due=today.isoformat())
+        response = self.client.post("/planning/bills", json=payload)
+        self.assertEqual(response.status_code, 201)
+        return today, response.json()
+
+    def test_plan(self):
+        today, bill = self.bill()
+        plan = dict(balance_paise=50000, buffer_paise=5000, payday=(today + timedelta(days=7)).isoformat())
+        def quote():
+            return self.client.post("/planning/safe-to-spend", json=plan)
+        answer = quote().json()
+        self.assertEqual(answer["reserved"], 20002)
+        self.assertEqual(answer["daily"], 24998 // 7)
+        plan["balance_paise"] = 100
+        self.assertEqual(quote().json()["shortfall"], 24902)
+        self.assertEqual(quote().json()["daily"], 0)
+        plan["payday"] = today.isoformat()
+        self.assertEqual(quote().status_code, 422)
+
+    def test_pay_once(self):
+        today, bill = self.bill()
+        path = f"/planning/bills/{bill['id']}"
+        payment = dict(due=bill["next_due"], record=True)
+        self.uid = "a"
+        self.assertEqual(self.client.get("/planning/bills").json(), [])
+        self.assertEqual(self.client.delete(path).status_code, 404)
+        self.assertEqual(self.client.post(path+"/paid", json=payment).status_code, 404)
+        self.uid = "b"
+        self.assertEqual(self.client.post(path+"/paid", json=payment).status_code, 200)
+        self.assertEqual(self.client.post(path+"/paid", json=payment).status_code, 409)
+        next_due = (today + timedelta(days=7)).isoformat()
+        self.assertEqual(self.client.get("/planning/bills").json()[0]["next_due"], next_due)
+        self.assertEqual(self.client.post(path+"/paid", json=dict(due=next_due, record=False)).status_code, 200)
+        self.assertEqual(self.client.delete(path).status_code, 200)
+        rows = self.client.get("/transactions/2").json()
+        self.assertEqual([t["amount"] for t in rows], [100.01])

@@ -88,3 +88,7 @@ Evidence refers to the original commit 7d81ef3. Paths in the tables abbreviate b
 ## Experiment log
 
 The CPU text-only logistic baseline used 11,281 synthetic rows and 823 normalized first-token groups. Macro F1 over all labels was 0.9636 for random stratification and 0.9345, 0.9120 and 0.9066 for three group splits. Groups approximate merchants and may merge unrelated names or split aliases. These scores belong to the new baseline alone. Do not compare them directly with the original XGBoost scores from another split. Keep the deployed models unchanged until an identical real-data test supports replacement.
+
+## Follow-up on E3, U7, M4 and D3
+
+The dashboard now previews debit and credit CSV statements locally, supports weekly and monthly bills, and calculates a daily limit using cash on hand, a buffer and unpaid occurrences. The separate optimizer still uses forecast-based floors. The first additive SQL migration covers recurring expenses only. Bank-specific formats, recurring schedule changes, hosting grants, real-world adoption and the remaining release gates still need validation.

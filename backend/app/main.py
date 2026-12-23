@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database import create_db_and_tables
 from app.routers import router
 from app.imports import router as imports
+from app.planning import router as planning
 
 app = FastAPI(title="NeetiAi API")
 
@@ -20,6 +21,7 @@ app.add_middleware(
 
 app.include_router(router)
 app.include_router(imports)
+app.include_router(planning)
 
 
 @app.on_event("startup")
@@ -39,6 +41,7 @@ def ready():
         with engine.connect() as connection:
             connection.execute(text('SELECT id, supabase_uid FROM "user" LIMIT 0'))
             connection.execute(text('SELECT id FROM "transaction" LIMIT 0'))
+            connection.execute(text("SELECT id FROM recurringexpense LIMIT 0"))
     except SQLAlchemyError:
         raise HTTPException(503, "Database unavailable or not initialized") from None
     return {"ready": True}
